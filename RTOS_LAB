@@ -1,0 +1,318 @@
+#include "includes.h"
+
+#define TASK_STK_SIZE   512
+#define APP_TASKS       5
+#define TASK_QTY        (APP_TASKS + 1)
+
+#define TASK_START_ID   0
+#define TASK_1_ID       1
+#define TASK_2_ID       2
+#define TASK_3_ID       3
+#define TASK_4_ID       4
+#define TASK_5_ID       5
+
+#define TASK_START_PRIO 10
+#define TASK_1_PRIO     11
+#define TASK_2_PRIO     12
+#define TASK_3_PRIO     13
+#define TASK_4_PRIO     14
+#define TASK_5_PRIO     15
+
+static OS_STK   TaskStartStk[TASK_STK_SIZE];
+static OS_STK   TaskStk[APP_TASKS][TASK_STK_SIZE];
+
+static OS_EVENT *AckMbox;
+static OS_EVENT *TxMbox;
+
+static void TaskStart(void *pdata);
+static void TaskStartCreateTasks(void);
+static void TaskStartDispInit(void);
+static void TaskStartDisp(void);
+static void Task1(void *pdata);
+static void Task2(void *pdata);
+static void Task3(void *pdata);
+static void Task4(void *pdata);
+static void Task5(void *pdata);
+
+
+void main(void)
+{
+    OS_STK  *ptos;
+    OS_STK  *pbos;
+    INT32U   size;
+
+
+    PC_DispClrScr(DISP_FGND_WHITE + DISP_BGND_BLACK);
+
+    OSInit();
+
+    PC_DOSSaveReturn();
+    PC_VectSet(uCOS, OSCtxSw);
+    PC_ElapsedInit();
+
+    ptos = &TaskStartStk[TASK_STK_SIZE - 1];
+    pbos = &TaskStartStk[0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+
+    OSTaskCreateExt(TaskStart,
+                    (void *)0,
+                    ptos,
+                    TASK_START_PRIO,
+                    TASK_START_ID,
+                    pbos,
+                    size,
+                    (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+
+    OSStart();
+}
+
+
+static void TaskStart(void *pdata)
+{
+    INT16S key;
+
+
+    pdata = pdata;
+
+    TaskStartDispInit();
+
+    OS_ENTER_CRITICAL();
+    PC_VectSet(0x08, OSTickISR);
+    PC_SetTickRate(OS_TICKS_PER_SEC);
+    OS_EXIT_CRITICAL();
+
+    OSStatInit();
+
+    AckMbox = OSMboxCreate((void *)0);
+    TxMbox  = OSMboxCreate((void *)0);
+
+    TaskStartCreateTasks();
+
+    for (;;) {
+        TaskStartDisp();
+
+        if (PC_GetKey(&key) == TRUE) {
+            if (key == 0x1B) {
+                PC_DOSReturn();
+            }
+        }
+
+        OSCtxSwCtr = 0;
+        OSTimeDly(OS_TICKS_PER_SEC);
+    }
+}
+
+
+static void TaskStartCreateTasks(void)
+{
+    OS_STK *ptos;
+    OS_STK *pbos;
+    INT32U  size;
+
+
+    ptos = &TaskStk[0][TASK_STK_SIZE - 1];
+    pbos = &TaskStk[0][0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+    OSTaskCreateExt(Task1, (void *)0, ptos, TASK_1_PRIO, TASK_1_ID,
+                    pbos, size, (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+
+    ptos = &TaskStk[1][TASK_STK_SIZE - 1];
+    pbos = &TaskStk[1][0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+    OSTaskCreateExt(Task2, (void *)0, ptos, TASK_2_PRIO, TASK_2_ID,
+                    pbos, size, (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+
+    ptos = &TaskStk[2][TASK_STK_SIZE - 1];
+    pbos = &TaskStk[2][0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+    OSTaskCreateExt(Task3, (void *)0, ptos, TASK_3_PRIO, TASK_3_ID,
+                    pbos, size, (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+
+    ptos = &TaskStk[3][TASK_STK_SIZE - 1];
+    pbos = &TaskStk[3][0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+    OSTaskCreateExt(Task4, (void *)0, ptos, TASK_4_PRIO, TASK_4_ID,
+                    pbos, size, (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+
+    ptos = &TaskStk[4][TASK_STK_SIZE - 1];
+    pbos = &TaskStk[4][0];
+    size = TASK_STK_SIZE;
+    OSTaskStkInit_FPE_x86(&ptos, &pbos, &size);
+    OSTaskCreateExt(Task5, (void *)0, ptos, TASK_5_PRIO, TASK_5_ID,
+                    pbos, size, (void *)0,
+                    OS_TASK_OPT_STK_CHK | OS_TASK_OPT_STK_CLR);
+}
+
+
+static void TaskStartDispInit(void)
+{
+    PC_DispStr(0,  0, "                         uC/OS-II RTOS - Lab 3                         ",
+               DISP_FGND_WHITE + DISP_BGND_BLUE);
+    PC_DispStr(0,  1, "              Mailbox communication, task delay, and stack usage              ",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0,  3, "Task        Stack size   Free   Used   Check time",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 12, "Start",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 13, "Task 1",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 14, "Task 2",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 15, "Task 3",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 16, "Task 4",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 17, "Task 5",
+               DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+    PC_DispStr(0, 20, "Task 2 spinner:",
+               DISP_FGND_WHITE + DISP_BGND_BLACK);
+    PC_DispStr(0, 21, "Task 3 spinner:",
+               DISP_FGND_WHITE + DISP_BGND_BLACK);
+    PC_DispStr(0, 22, "Mailbox digit:",
+               DISP_FGND_WHITE + DISP_BGND_BLACK);
+    PC_DispStr(0, 24, "<ESC> to quit",
+               DISP_FGND_WHITE + DISP_BGND_BLACK);
+}
+
+
+static void TaskStartDisp(void)
+{
+    char s[80];
+
+
+    sprintf(s, "Tasks: %2d   CPU usage: %3d%%   Context switches/sec: %5d",
+            OSTaskCtr, OSCPUUsage, OSCtxSwCtr);
+    PC_DispStr(0,  5, s, DISP_FGND_WHITE + DISP_BGND_BLACK);
+}
+
+
+static void Task1(void *pdata)
+{
+    INT8U       err;
+    INT8U       i;
+    INT16U      time;
+    OS_STK_DATA data;
+    char        s[80];
+
+
+    pdata = pdata;
+
+    for (;;) {
+        for (i = 0; i < TASK_QTY; i++) {
+            PC_ElapsedStart();
+            err = OSTaskStkChk(TASK_START_PRIO + i, &data);
+            time = PC_ElapsedStop();
+
+            if (err == OS_NO_ERR) {
+                sprintf(s, "%4ld %4ld %4ld %6d",
+                        data.OSFree + data.OSUsed,
+                        data.OSFree,
+                        data.OSUsed,
+                        time);
+                PC_DispStr(19, 12 + i, s,
+                           DISP_FGND_BLACK + DISP_BGND_LIGHT_GRAY);
+            }
+        }
+
+        OSTimeDlyHMSM(0, 0, 0, 100);
+    }
+}
+
+
+static void Task2(void *pdata)
+{
+    pdata = pdata;
+
+    for (;;) {
+        PC_DispChar(70, 20, '|', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(5);
+
+        PC_DispChar(70, 20, '/', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(5);
+
+        PC_DispChar(70, 20, '-', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(5);
+
+        PC_DispChar(70, 20, '\\', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(5);
+    }
+}
+
+
+static void Task3(void *pdata)
+{
+    INT16U i;
+    char   dummy[500];
+
+
+    pdata = pdata;
+
+    for (i = 0; i < sizeof(dummy); i++) {
+        dummy[i] = '?';
+    }
+
+    for (;;) {
+        PC_DispChar(70, 21, '|', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(10);
+
+        PC_DispChar(70, 21, '\\', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(10);
+
+        PC_DispChar(70, 21, '-', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(10);
+
+        PC_DispChar(70, 21, '/', DISP_FGND_YELLOW + DISP_BGND_BLUE);
+        OSTimeDly(10);
+    }
+}
+
+
+static void Task4(void *pdata)
+{
+    INT8U err;
+    char  txmsg;
+
+
+    pdata = pdata;
+    txmsg = '0';
+
+    for (;;) {
+        OSMboxPost(TxMbox, (void *)&txmsg);
+        OSMboxPend(AckMbox, 0, &err);
+
+        txmsg++;
+        if (txmsg > '9') {
+            txmsg = '0';
+        }
+    }
+}
+
+
+static void Task5(void *pdata)
+{
+    INT8U err;
+    char *rxmsg;
+
+
+    pdata = pdata;
+
+    for (;;) {
+        rxmsg = (char *)OSMboxPend(TxMbox, 0, &err);
+
+        if (err == OS_NO_ERR) {
+            PC_DispChar(70, 22, *rxmsg, DISP_FGND_YELLOW + DISP_BGND_BLUE);
+            OSTimeDlyHMSM(0, 0, 1, 0);
+            OSMboxPost(AckMbox, (void *)1);
+        }
+    }
+}
